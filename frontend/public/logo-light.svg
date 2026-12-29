@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#102B23"/>
+  <path d="M32 50V26" stroke="#BFEA9B" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M32 39C25 39 20 34.5 20 27.5C27 27.5 32 32 32 39Z" fill="#52966B"/>
+  <path d="M32 32C39 32 45 27.5 45 20C38 20 32 25 32 32Z" fill="#BFEA9B"/>
+  <path d="M32 26C32 19 27.5 14 21 14C21 20.5 25.5 26 32 26Z" fill="#E8C77A"/>
+  <circle cx="32" cy="14" r="2.6" fill="#F6F5ED"/>
+  <path d="M22 50H42" stroke="#52966B" stroke-width="2.6" stroke-linecap="round"/>
+  <text x="78" y="39" font-family="Plus Jakarta Sans, Inter, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.8" fill="#102B23">Bloompath</text>
+  <text x="79" y="53" font-family="Inter, sans-serif" font-size="9.5" font-weight="500" letter-spacing="1.4" fill="#52966B">LEARN · FOCUS · GROW</text>
+</svg>

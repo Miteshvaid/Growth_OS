@@ -19,4 +19,3 @@ const focusCheckinSchema = new mongoose.Schema({
 });
 
 module.exports = mongoose.model("FocusCheckin", focusCheckinSchema);
-

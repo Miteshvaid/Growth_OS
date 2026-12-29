@@ -1,0 +1,33 @@
+name: GrowthOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Run backend unit tests
+        run: npm test
+
+      - name: Verify backend startup module load
+        run: node -e "const { createApp } = require('./backend/server'); createApp(); console.log('API OK');"
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build frontend production bundle
+        run: npm --prefix frontend run build

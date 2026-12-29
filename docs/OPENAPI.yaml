@@ -1,0 +1,75 @@
+openapi: 3.1.0
+info:
+  title: Bloompath API
+  version: 2.0.0
+  description: Adaptive Learning & Personal Growth Platform API (GrowthOS 2.0)
+servers:
+  - url: http://localhost:5000/api
+paths:
+  /health:
+    get:
+      summary: Health & database readiness check
+      responses:
+        "200": { description: Service healthy }
+  /auth/register:
+    post:
+      summary: Register a new user account
+      responses:
+        "201": { description: Account created and session cookie issued }
+  /auth/login:
+    post:
+      summary: Sign in with email and password
+      responses:
+        "200": { description: Authenticated }
+  /auth/logout:
+    post:
+      summary: Revoke active session and clear cookie
+      responses:
+        "200": { description: Signed out }
+  /auth/me:
+    get:
+      summary: Fetch current authenticated user and level progress
+      responses:
+        "200": { description: Current session user }
+  /auth/export-data:
+    get:
+      summary: Export all user data as JSON
+      responses:
+        "200": { description: JSON download }
+  /auth/account:
+    delete:
+      summary: Permanently delete user account and associated data
+      responses:
+        "200": { description: Deleted }
+  /today:
+    get:
+      summary: Adaptive Today dashboard payload (plan, recovery, coach, garden preview)
+      responses:
+        "200": { description: Today workspace }
+  /journey:
+    get:
+      summary: Goals, roadmaps, skills, and milestones
+      responses:
+        "200": { description: Journey overview }
+  /tasks:
+    get: { summary: List user tasks, responses: { "200": { description: Task array } } }
+    post: { summary: Create task, responses: { "201": { description: Created } } }
+  /notes:
+    get: { summary: List notes, responses: { "200": { description: Note array } } }
+    post: { summary: Create sanitized rich-text note, responses: { "201": { description: Created } } }
+  /learning/cards/{cardId}/review:
+    post: { summary: Submit FSRS recall rating (1-4), responses: { "200": { description: Next review scheduled } } }
+  /learning/quizzes/{quizId}/submit:
+    post: { summary: Submit quiz attempt idempotently, responses: { "200": { description: Graded result + XP } } }
+  /focus-checkin:
+    post: { summary: Record idempotent focus session or check-in, responses: { "201": { description: Saved + eligible XP } } }
+  /focus-checkin/rooms:
+    post: { summary: Create private Socket.IO live focus room, responses: { "201": { description: Room created } } }
+  /garden:
+    get: { summary: Interactive garden state, XP ledger, species & achievements, responses: { "200": { description: Garden data } } }
+  /analytics:
+    get: { summary: Timezone-aware growth insights, heatmap, Reality Check, profile, responses: { "200": { description: Analytics } } }
+  /analytics/coach:
+    get: { summary: Context-grounded Personal AI Growth Coach recommendations, responses: { "200": { description: Recommendations } } }
+  /portfolio/{slug}:
+    get: { summary: Fetch public opted-in growth portfolio, responses: { "200": { description: Public portfolio } } }

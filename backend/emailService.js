@@ -1,8 +1,8 @@
 let nodemailer;
 try {
   nodemailer = require("nodemailer");
-} catch (e) {
-  console.log("[EMAIL SERVICE] Notice: nodemailer package not installed yet.");
+} catch {
+  nodemailer = null;
 }
 
 const dns = require("dns");
@@ -10,72 +10,60 @@ if (dns.setDefaultResultOrder) {
   dns.setDefaultResultOrder("ipv4first");
 }
 
-// Create test or SMTP transporter
+const { env } = require("./config/env");
+const { escapeHtml } = require("./utils/sanitize");
+
 const createTransporter = (overridePort, overrideSecure) => {
-  if (nodemailer && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    const host = process.env.SMTP_HOST || "smtp.gmail.com";
+  if (nodemailer && env.SMTP_USER && env.SMTP_PASS) {
+    const host = env.SMTP_HOST || "smtp.gmail.com";
     const isGmail = host.includes("gmail");
-    
-    // Default to port 465 (SSL) for Gmail on cloud hosts like Render to avoid 587 STARTTLS timeouts
-    const port = overridePort || Number(process.env.SMTP_PORT) || (isGmail ? 465 : 587);
-    const secure = overrideSecure !== undefined ? overrideSecure : (process.env.SMTP_SECURE ? process.env.SMTP_SECURE === "true" : port === 465);
+    const port = overridePort || Number(env.SMTP_PORT) || (isGmail ? 465 : 587);
+    const secure = overrideSecure !== undefined ? overrideSecure : port === 465;
 
     return nodemailer.createTransport({
       host,
       port,
       secure,
       auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
+        user: env.SMTP_USER,
+        pass: env.SMTP_PASS,
       },
       connectionTimeout: 10000,
       greetingTimeout: 10000,
       socketTimeout: 10000,
-      family: 4, // Force IPv4 to prevent ENETUNREACH on Render/cloud servers
+      family: 4,
     });
   }
 
-  // Return test stream if SMTP not configured or nodemailer missing
   return {
     sendMail: async (options) => {
-      console.log("----------------------------------------");
-      console.log(`[EMAIL SERVICE] Simulating email delivery to: ${options.to}`);
-      console.log(`[EMAIL SERVICE] Subject: ${options.subject}`);
-      console.log(`[EMAIL SERVICE] Delivery status: SUCCESS (Simulated)`);
-      console.log("----------------------------------------");
-      return { messageId: "simulated-msg-id-" + Date.now() };
+      console.log(`[EMAIL SERVICE] Simulated delivery to: ${options.to} | Subject: ${options.subject}`);
+      return { messageId: "simulated-" + Date.now(), simulated: true };
     },
   };
 };
 
-// Resend HTTPS API Helper (bypasses Render SMTP port blocks completely via HTTPS port 443)
-const sendViaResend = async ({ to, subject, html, attachments }) => {
-  const apiKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.RESEND_FROM || "GrowthOS Reports <onboarding@resend.dev>";
-
+const sendViaResend = async ({ to, subject, html, attachments = [] }) => {
   const payload = {
-    from: resendFrom,
+    from: env.RESEND_FROM || "GrowthOS <onboarding@resend.dev>",
     to: Array.isArray(to) ? to : [to],
     subject,
     html,
   };
-
-  if (attachments && attachments.length > 0) {
+  if (attachments.length > 0) {
     payload.attachments = attachments.map((att) => ({
       filename: att.filename,
       content: Buffer.isBuffer(att.content) ? att.content.toString("base64") : att.content,
     }));
   }
-
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
   });
-
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data.message || data.error?.message || "Resend API dispatch failed");
@@ -83,129 +71,154 @@ const sendViaResend = async ({ to, subject, html, attachments }) => {
   return { messageId: data.id };
 };
 
-const sendProductivityReport = async ({ to, userName, summary, period = "Weekly" }) => {
-  const htmlContent = `
-    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #0d1512; color: #f4f7f5; padding: 30px; border-radius: 12px; max-width: 600px; margin: 0 auto; border: 1px solid #16221f;">
-      <div style="text-align: center; margin-bottom: 24px;">
-        <h1 style="color: #34d399; margin: 0; font-size: 28px;">GrowthOS</h1>
-        <p style="color: #8b9b95; font-size: 14px; margin-top: 4px;">Your ${period} Productivity Analytics Report</p>
-      </div>
-
-      <div style="background-color: #16221f; padding: 20px; border-radius: 10px; margin-bottom: 20px;">
-        <h2 style="font-size: 18px; color: #ffffff; margin-top: 0;">Hello ${userName || "Productivity Champion"}, 👋</h2>
-        <p style="color: #cbd5e1; font-size: 14px; line-height: 1.6;">
-          Here is your comprehensive ${period} report automatically sent from GrowthOS:
-        </p>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px;">
-          <div style="background: #0d1512; padding: 14px; border-radius: 8px; text-align: center; border: 1px solid rgba(255,255,255,0.05);">
-            <div style="font-size: 22px; font-weight: bold; color: #34d399;">${summary.totalCheckins || 0}</div>
-            <div style="font-size: 12px; color: #8b9b95;">Focus Check-ins</div>
-          </div>
-          <div style="background: #0d1512; padding: 14px; border-radius: 8px; text-align: center; border: 1px solid rgba(255,255,255,0.05);">
-            <div style="font-size: 22px; font-weight: bold; color: #38bdf8;">${summary.avgFocus || 0} / 5</div>
-            <div style="font-size: 12px; color: #8b9b95;">Avg Focus Rating</div>
-          </div>
-          <div style="background: #0d1512; padding: 14px; border-radius: 8px; text-align: center; border: 1px solid rgba(255,255,255,0.05);">
-            <div style="font-size: 22px; font-weight: bold; color: #a855f7;">${summary.completedTasks || 0} / ${summary.totalTasks || 0}</div>
-            <div style="font-size: 12px; color: #8b9b95;">Tasks Completed</div>
-          </div>
-          <div style="background: #0d1512; padding: 14px; border-radius: 8px; text-align: center; border: 1px solid rgba(255,255,255,0.05);">
-            <div style="font-size: 22px; font-weight: bold; color: #f59e0b;">${summary.currentStreak || 0} Days</div>
-            <div style="font-size: 12px; color: #8b9b95;">Active Streak</div>
-          </div>
-        </div>
-      </div>
-
-      <div style="text-align: center; margin-top: 24px; font-size: 12px; color: #64748b;">
-        <p>Keep building consistent days. One focused session at a time.</p>
-        <p style="margin-top: 8px;">© GrowthOS Productivity Suite</p>
-      </div>
-    </div>
-  `;
-
-  // Generate a formatted PDF attachment
-  let attachments = [];
-  try {
-    const { jsPDF } = require("jspdf");
-    const doc = new jsPDF();
-
-    // PDF Styling & Header
-    doc.setFillColor(13, 21, 18);
-    doc.rect(0, 0, 210, 40, "F");
-
-    doc.setTextColor(52, 211, 153);
-    doc.setFontSize(22);
-    doc.text("GrowthOS", 14, 22);
-
-    doc.setTextColor(203, 213, 225);
-    doc.setFontSize(11);
-    doc.text(`Official ${period} Productivity Analytics Report`, 14, 32);
-
-    // User details
-    doc.setTextColor(30, 41, 59);
-    doc.setFontSize(14);
-    doc.text(`Member: ${userName || "Productivity Champion"}`, 14, 52);
-    doc.setFontSize(10);
-    doc.text(`Generated Date: ${new Date().toLocaleDateString("en-IN")}`, 14, 60);
-
-    // Summary Section
-    doc.setFillColor(241, 245, 249);
-    doc.roundedRect(14, 68, 182, 60, 4, 4, "F");
-
-    doc.setFontSize(12);
-    doc.setTextColor(15, 23, 42);
-    doc.text("Performance Summary Overview", 20, 80);
-
-    doc.setFontSize(10);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`• Total Focus Check-ins: ${summary.totalCheckins || 0}`, 24, 92);
-    doc.text(`• Average Focus Rating: ${summary.avgFocus || 0} / 5`, 24, 100);
-    doc.text(`• Tasks Completed: ${summary.completedTasks || 0} / ${summary.totalTasks || 0}`, 24, 108);
-    doc.text(`• Active Focus Streak: ${summary.currentStreak || 0} Days`, 24, 116);
-
-    // Footer
-    doc.setFontSize(9);
-    doc.setTextColor(148, 163, 184);
-    doc.text("GrowthOS Analytics Suite • Automatic Periodical Report", 14, 280);
-
-    const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
-    attachments.push({
-      filename: `GrowthOS_${period}_Report.pdf`,
-      content: pdfBuffer,
-      contentType: "application/pdf",
-    });
-  } catch (err) {
-    console.log("[EMAIL SERVICE] PDF Generation Notice:", err.message);
-  }
-
+async function dispatchEmail({ to, subject, html, attachments = [] }) {
   const mailOptions = {
-    from: process.env.SMTP_USER || `"GrowthOS Reports" <reports@growthos.app>`,
+    from: env.SMTP_FROM || env.SMTP_USER || '"GrowthOS" <noreply@growthos.app>',
     to,
-    subject: `🌱 Your GrowthOS ${period} Analytics Report (PDF Attached)`,
-    html: htmlContent,
+    subject,
+    html,
     attachments,
   };
 
-  // 1. Try Resend HTTPS API if API Key is available (Bypasses Render SMTP port blocks completely)
-  if (process.env.RESEND_API_KEY) {
+  if (env.RESEND_API_KEY) {
     try {
-      console.log("[EMAIL SERVICE] Dispatching email via Resend HTTPS API...");
-      return await sendViaResend({ to, subject: mailOptions.subject, html: htmlContent, attachments });
-    } catch (resendErr) {
-      console.error("[EMAIL SERVICE] Resend API error:", resendErr.message);
+      return await sendViaResend({ to, subject, html, attachments });
+    } catch (err) {
+      console.error("[EMAIL SERVICE] Resend API error:", err.message);
     }
   }
 
-  // 2. Try Nodemailer SMTP (Port 465 SSL primary, Port 587 STARTTLS fallback)
   try {
     const transporter = createTransporter(465, true);
     return await transporter.sendMail(mailOptions);
   } catch (primaryErr) {
-    console.warn("[EMAIL SERVICE] Primary Port 465 SSL failed, trying Port 587 STARTTLS fallback:", primaryErr.message);
-    const fallbackTransporter = createTransporter(587, false);
-    return await fallbackTransporter.sendMail(mailOptions);
+    if (env.SMTP_USER && env.SMTP_PASS) {
+      console.warn("[EMAIL SERVICE] Port 465 failed, retrying 587:", primaryErr.message);
+      const fallback = createTransporter(587, false);
+      return await fallback.sendMail(mailOptions);
+    }
+    throw primaryErr;
   }
-};
+}
 
-module.exports = { sendProductivityReport };
+function wrapEmailLayout(title, bodyHtml, footerNote = "You are receiving this email from your GrowthOS account.") {
+  return `
+    <div style="font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background:#0D1117; color:#F0F6FC; padding:32px 20px; margin:0;">
+      <div style="max-width:580px; margin:0 auto; background:#161B22; border:1px solid #30363D; border-radius:12px; padding:28px;">
+        <div style="margin-bottom:20px;">
+          <span style="font-size:20px; font-weight:700; color:#F0F6FC;">Growth<span style="color:#34D399;">OS</span></span>
+          <div style="font-size:12px; color:#94A3B8; margin-top:2px;">Learn. Focus. Grow.</div>
+        </div>
+        <h1 style="font-size:18px; color:#F0F6FC; margin:0 0 12px 0;">${escapeHtml(title)}</h1>
+        ${bodyHtml}
+        <div style="margin-top:24px; padding-top:16px; border-top:1px solid #30363D; font-size:12px; color:#94A3B8;">
+          ${escapeHtml(footerNote)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function sendProductivityReport({ to, userName, summary, period = "Weekly", unsubscribeUrl = "" }) {
+  const safeName = escapeHtml(userName || "Student");
+  const safePeriod = escapeHtml(period);
+  const bodyHtml = `
+    <p style="font-size:14px; color:#CBD5E1; line-height:1.6;">Hi ${safeName}, here is your real ${safePeriod.toLowerCase()} study summary from GrowthOS:</p>
+    <table style="width:100%; border-collapse:separate; border-spacing:8px; margin:16px 0;">
+      <tr>
+        <td style="background:#0D1117; border:1px solid #30363D; border-radius:8px; padding:14px; text-align:center;">
+          <div style="font-size:22px; font-weight:700; color:#34D399;">${Number(summary.totalFocusMinutes || 0)}m</div>
+          <div style="font-size:12px; color:#94A3B8;">Focused Study</div>
+        </td>
+        <td style="background:#0D1117; border:1px solid #30363D; border-radius:8px; padding:14px; text-align:center;">
+          <div style="font-size:22px; font-weight:700; color:#818CF8;">${Number(summary.completedTasks || 0)} / ${Number(summary.totalTasks || 0)}</div>
+          <div style="font-size:12px; color:#94A3B8;">Tasks Done</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="background:#0D1117; border:1px solid #30363D; border-radius:8px; padding:14px; text-align:center;">
+          <div style="font-size:22px; font-weight:700; color:#FBBF24;">${Number(summary.totalSessions || summary.totalCheckins || 0)}</div>
+          <div style="font-size:12px; color:#94A3B8;">Focus Sessions</div>
+        </td>
+        <td style="background:#0D1117; border:1px solid #30363D; border-radius:8px; padding:14px; text-align:center;">
+          <div style="font-size:22px; font-weight:700; color:#34D399;">${Number(summary.currentStreak || 0)} days</div>
+          <div style="font-size:12px; color:#94A3B8;">Study Streak</div>
+        </td>
+      </tr>
+    </table>
+    ${unsubscribeUrl ? `<p style="font-size:12px; color:#94A3B8;"><a href="${escapeHtml(unsubscribeUrl)}" style="color:#818CF8;">Unsubscribe from study reports</a></p>` : ""}
+  `;
+
+  const attachments = [];
+  try {
+    const { jsPDF } = require("jspdf");
+    const doc = new jsPDF();
+    doc.setFillColor(13, 17, 23);
+    doc.rect(0, 0, 210, 38, "F");
+    doc.setTextColor(240, 246, 252);
+    doc.setFontSize(22);
+    doc.text("GrowthOS", 14, 21);
+    doc.setTextColor(52, 211, 153);
+    doc.setFontSize(11);
+    doc.text(`${period} Learning & Focus Report`, 14, 30);
+
+    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(13);
+    doc.text(`Student: ${String(userName || "Student").slice(0, 80)}`, 14, 52);
+    doc.setFontSize(10);
+    doc.text(`Generated: ${new Date().toISOString().slice(0, 10)}`, 14, 59);
+    doc.text(`Focused Study Time: ${Number(summary.totalFocusMinutes || 0)} min`, 14, 74);
+    doc.text(`Focus Sessions: ${Number(summary.totalSessions || summary.totalCheckins || 0)}`, 14, 82);
+    doc.text(`Tasks Completed: ${Number(summary.completedTasks || 0)} / ${Number(summary.totalTasks || 0)}`, 14, 90);
+    doc.text(`Average Focus Rating: ${Number(summary.avgFocus || 0)} / 5`, 14, 98);
+    doc.text(`Study Streak: ${Number(summary.currentStreak || 0)} days`, 14, 106);
+
+    attachments.push({
+      filename: `GrowthOS_${String(period).replace(/\s+/g, "_")}_Report.pdf`,
+      content: Buffer.from(doc.output("arraybuffer")),
+      contentType: "application/pdf",
+    });
+  } catch (err) {
+    console.warn("[EMAIL SERVICE] PDF attachment skipped:", err.message);
+  }
+
+  return dispatchEmail({
+    to,
+    subject: `Your GrowthOS ${period} Study Report`,
+    html: wrapEmailLayout(`${period} Study Report`, bodyHtml, "Manage email preferences inside GrowthOS Settings."),
+    attachments,
+  });
+}
+
+async function sendVerificationEmail({ to, userName, verifyUrl }) {
+  const bodyHtml = `
+    <p style="font-size:14px; color:#CBD5E1; line-height:1.6;">Hi ${escapeHtml(userName || "there")}, please verify your email address for GrowthOS by clicking the button below.</p>
+    <p style="margin:20px 0;"><a href="${escapeHtml(verifyUrl)}" style="display:inline-block; background:#818CF8; color:#0D1117; font-weight:600; text-decoration:none; padding:10px 18px; border-radius:8px; font-size:14px;">Verify Email Address</a></p>
+    <p style="font-size:12px; color:#94A3B8;">This link expires in 24 hours. If you did not request this, you can safely ignore this email.</p>
+  `;
+  return dispatchEmail({
+    to,
+    subject: "Verify your GrowthOS email address",
+    html: wrapEmailLayout("Verify your email", bodyHtml),
+  });
+}
+
+async function sendPasswordResetEmail({ to, userName, resetUrl }) {
+  const bodyHtml = `
+    <p style="font-size:14px; color:#CBD5E1; line-height:1.6;">Hi ${escapeHtml(userName || "there")}, we received a request to reset your GrowthOS password.</p>
+    <p style="margin:20px 0;"><a href="${escapeHtml(resetUrl)}" style="display:inline-block; background:#818CF8; color:#0D1117; font-weight:600; text-decoration:none; padding:10px 18px; border-radius:8px; font-size:14px;">Reset Password</a></p>
+    <p style="font-size:12px; color:#94A3B8;">This link expires in 1 hour and can only be used once. If you didn't request a reset, ignore this email.</p>
+  `;
+  return dispatchEmail({
+    to,
+    subject: "Reset your GrowthOS password",
+    html: wrapEmailLayout("Password Reset", bodyHtml),
+  });
+}
+
+module.exports = {
+  sendProductivityReport,
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  dispatchEmail,
+};
